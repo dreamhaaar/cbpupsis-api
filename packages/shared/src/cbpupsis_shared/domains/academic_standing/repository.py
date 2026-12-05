@@ -14,7 +14,10 @@ from cbpupsis_database.models.academic_standing import (
     AcademicStandingAppeal,
     AcademicStandingRecord,
 )
-from cbpupsis_shared.domains.academic_standing.constants import APPEAL_STATE_PENDING
+from cbpupsis_shared.domains.academic_standing.constants import (
+    APPEAL_STATE_GRANTED,
+    APPEAL_STATE_PENDING,
+)
 
 
 async def get_latest_standing(
@@ -197,6 +200,30 @@ async def get_open_appeal(
         )
         .limit(1)
         .execution_options(populate_existing=True)
+    )
+
+
+async def get_granted_appeal(
+    db: AsyncSession, student_id: uuid.UUID, term_id: uuid.UUID
+) -> AcademicStandingAppeal | None:
+    """Return a GRANTED standing appeal for student and term, if any.
+
+    SQL::
+
+        SELECT * FROM academic_standing_appeals
+        WHERE student_id = :student_id
+          AND academic_term_id = :term_id
+          AND status = 'GRANTED'
+        LIMIT 1;
+    """
+    return await db.scalar(
+        select(AcademicStandingAppeal)
+        .where(
+            AcademicStandingAppeal.student_id == student_id,
+            AcademicStandingAppeal.academic_term_id == term_id,
+            AcademicStandingAppeal.status == APPEAL_STATE_GRANTED,
+        )
+        .limit(1)
     )
 
 

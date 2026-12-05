@@ -30,6 +30,16 @@ BLOCKED_STANDING_TIERS: frozenset[str] = frozenset(
         StandingTier.UNIVERSITY_DISMISSAL.value.upper(),
     }
 )
+#: Only a restricting standing can be appealed; Good Standing and Warning Level 1
+#: answer 409 ACAD_APPEAL_NOT_ALLOWED (US-ACAD-001 appeal rules).
+APPEALABLE_STANDING_TIERS: frozenset[str] = frozenset(
+    {
+        StandingTier.WARNING_2.value,
+        StandingTier.PROBATION.value,
+        StandingTier.COLLEGE_DROPPING.value,
+        StandingTier.UNIVERSITY_DISMISSAL.value,
+    }
+)
 DEFICIENT_GRADES: frozenset[str] = frozenset({"5.00", "FAIL", "INC"})
 ENROLLED_STATUSES: frozenset[str] = frozenset(
     {"enrolled", "enrolled_pending", "officially_enrolled"}
@@ -43,6 +53,11 @@ STANDING_TIER_CHANGED_ACTION = "academic_standing.tier_changed"
 STANDING_APPEAL_FILED_ACTION = "academic_standing.appeal_filed"
 STANDING_APPEAL_DECIDED_ACTION = "academic_standing.appeal_decided"
 STANDING_APPEAL_DECIDED_EVENT = "academic_standing.appeal_decided"
+
+STANDING_APPEAL_GRANTED_CONSEQUENCE = (
+    "Standing appeal granted. The unit reduction and enrollment block for this "
+    "standing no longer apply."
+)
 
 STANDING_CONSEQUENCES: dict[StandingTier, str] = {
     StandingTier.GOOD: "No academic restrictions or unit reduction.",

@@ -118,7 +118,7 @@ the standard 403 missing-permission response.
 
 | HTTP | Code | Meaning |
 |---|---|---|
-| 409 | `ACAD_APPEAL_NOT_ALLOWED` | Students in Good Standing cannot file an academic standing appeal. |
+| 409 | `ACAD_APPEAL_NOT_ALLOWED` | Only a restricting standing (Warning Level 2, Probation, College Dropping, University Dismissal) can be appealed; Good Standing and Warning Level 1 cannot. |
 | 409 | `ACAD_APPEAL_ALREADY_OPEN` | A student already has an open (`PENDING_REVIEW`) standing appeal for the same term. |
 | 409 | `REQUEST_ALREADY_DECIDED` | The standing appeal has already been granted or denied. |
 | 422 | `DECISION_REMARKS_REQUIRED` | Deciding a standing appeal requires non-blank remarks. |

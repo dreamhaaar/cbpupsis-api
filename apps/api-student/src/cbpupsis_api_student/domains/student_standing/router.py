@@ -64,6 +64,7 @@ async def get_standing(
         404: {"description": "RESOURCE_NOT_FOUND when term does not exist."},
         409: {
             "description": "ACAD_APPEAL_NOT_ALLOWED for Good Standing or "
+            "Warning Level 1, or "
             "ACAD_APPEAL_ALREADY_OPEN when an open appeal already exists for the term."
         },
     },

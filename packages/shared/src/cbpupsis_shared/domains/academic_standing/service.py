@@ -18,11 +18,13 @@ from cbpupsis_shared.domains.academic_standing.constants import (
     APPEAL_STATE_DENIED,
     APPEAL_STATE_GRANTED,
     APPEAL_STATE_PENDING,
+    APPEALABLE_STANDING_TIERS,
     DEFICIENT_GRADES,
     ENROLLED_STATUSES,
     STANDING_APPEAL_DECIDED_ACTION,
     STANDING_APPEAL_DECIDED_EVENT,
     STANDING_APPEAL_FILED_ACTION,
+    STANDING_APPEAL_GRANTED_CONSEQUENCE,
     STANDING_CONSEQUENCES,
     STANDING_TIER_CHANGED_ACTION,
     WARNING_TIERS,
@@ -455,14 +457,30 @@ async def get_student_standing(
 async def get_student_scholastic_standing(
     db: AsyncSession, student_id: uuid.UUID
 ) -> ScholasticStandingRead:
-    """Return stored standing for enrollment checks, falling back to grading cache."""
+    """Return stored standing for enrollment checks, falling back to grading cache.
+
+    A pending appeal lifts nothing. Once the Dean grants the appeal for the
+    stored standing's term, its unit reduction and enrollment block stop
+    applying, so the check reads it as Good Standing.
+    """
     row = await _latest_stored_standing(db, student_id)
+    if row is not None and row.standing != StandingTier.GOOD.value:
+        granted = await repository.get_granted_appeal(
+            db, student_id, row.academic_term_id
+        )
+        if granted is not None:
+            return ScholasticStandingRead(
+                value=StandingTier.GOOD.value,
+                unit_reduction=0,
+                explanation=STANDING_APPEAL_GRANTED_CONSEQUENCE,
+                appeal_available=False,
+            )
     if row is not None:
         return ScholasticStandingRead(
             value=row.standing,
             unit_reduction=row.unit_reduction,
             explanation=row.consequence,
-            appeal_available=row.standing != StandingTier.GOOD.value,
+            appeal_available=row.standing in APPEALABLE_STANDING_TIERS,
         )
     return await grading.get_student_scholastic_standing(db, student_id)
 
@@ -584,7 +602,7 @@ async def file_appeal(
     else:
         current_standing = stored.standing
 
-    if current_standing == StandingTier.GOOD.value:
+    if current_standing not in APPEALABLE_STANDING_TIERS:
         raise StandingAppealNotAllowedError
 
     existing_open = await repository.get_open_appeal(db, student_id, term.id)

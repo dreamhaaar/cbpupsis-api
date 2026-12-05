@@ -14,7 +14,10 @@ class StandingAppealNotAllowedError(ConflictError, AcademicStandingError):
 
     def __init__(
         self,
-        detail: str = "Students in Good Standing cannot file a standing appeal.",
+        detail: str = (
+            "Only Warning Level 2, Probation, College Dropping, or University "
+            "Dismissal can be appealed."
+        ),
     ) -> None:
         super().__init__(detail)
 
