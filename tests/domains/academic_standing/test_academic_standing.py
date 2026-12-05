@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from cbpupsis_core.config import settings
 from cbpupsis_database.models.academic_standing import (
+    AcademicStandingAppeal,
     AcademicStandingRecord,
 )
 from cbpupsis_database.models.academics import AcademicTerm
@@ -42,6 +43,7 @@ from cbpupsis_database.models.users import (
 from cbpupsis_shared.domains.academic_standing.client import (
     compute_standing,
     evaluate_standing_tier,
+    get_student_scholastic_standing,
     recompute_standing,
 )
 from cbpupsis_shared.domains.academic_standing.constants import (
@@ -332,7 +334,7 @@ async def _enroll_with_grade(
         (Decimal("75.01"), StandingTier.UNIVERSITY_DISMISSAL),
     ],
 )
-async def test_ac_acad_001_1_standing_tier_boundaries(
+async def test_ac_acad_001_2_standing_tier_boundaries(
     db: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
     pct: Decimal,
@@ -454,7 +456,7 @@ async def test_ac_acad_001_1_standing_tier_boundaries(
     assert computed.unit_reduction == 6
 
 
-def test_ac_acad_001_2_tier_enum_has_six_values_and_no_suspension() -> None:
+def test_ac_acad_001_1_tier_enum_has_six_values_and_no_suspension() -> None:
     """StandingTier has exactly 6 values and never includes Suspension."""
     values = [tier.value for tier in StandingTier]
     assert len(values) == 6
@@ -470,7 +472,7 @@ def test_ac_acad_001_2_tier_enum_has_six_values_and_no_suspension() -> None:
     assert all("suspension" not in v.lower() for v in values)
 
 
-async def test_ac_acad_001_3_recompute_standing_idempotent(db: AsyncSession) -> None:
+async def test_recompute_standing_idempotent(db: AsyncSession) -> None:
     """Running recompute_standing twice yields identical rows and no extra audits."""
     program, curriculum = await _make_program_and_curriculum(
         db, code="BSIT", department="Information Technology", college="CCIS"
@@ -546,7 +548,7 @@ async def test_ac_acad_001_3_recompute_standing_idempotent(db: AsyncSession) -> 
     assert second_rows[0].computed_at == first_computed_at
 
 
-async def test_ac_acad_001_4_recompute_standing_15000_students_performance(
+async def test_recompute_standing_15000_students_performance(
     db: AsyncSession,
 ) -> None:
     """Recomputing standing for 15,000 seeded students finishes well under 4 hours."""
@@ -701,7 +703,7 @@ async def test_ac_acad_001_4_recompute_standing_15000_students_performance(
     assert elapsed < 120, f"15,000-student recompute took {elapsed:.2f}s"
 
 
-async def test_ac_acad_001_5_tier_change_writes_one_audit_row(db: AsyncSession) -> None:
+async def test_ac_acad_001_9_tier_change_writes_one_audit_row(db: AsyncSession) -> None:
     """Each standing tier change writes one audit row with old/new tier, date, pct."""
     program, curriculum = await _make_program_and_curriculum(
         db, code="BSCS", department="Computer Science", college="CCIS"
@@ -776,7 +778,7 @@ async def test_ac_acad_001_5_tier_change_writes_one_audit_row(db: AsyncSession) 
     assert change.payload["deficiencyPercentage"] == "75.00"
 
 
-async def test_ac_acad_001_6_get_student_standing_reads_stored_row_with_all_fields(
+async def test_ac_acad_001_8_get_student_standing_reads_stored_row_with_all_fields(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     """GET /api/v1/student/standing reads stored row only and includes all fields."""
@@ -851,7 +853,7 @@ async def test_ac_acad_001_6_get_student_standing_reads_stored_row_with_all_fiel
     "blocked_tier",
     [StandingTier.COLLEGE_DROPPING, StandingTier.UNIVERSITY_DISMISSAL],
 )
-async def test_ac_acad_001_7_enrollment_reduction_and_standing_blocked(
+async def test_ac_acad_001_5_enrollment_reduction_and_standing_blocked(
     client: AsyncClient, db: AsyncSession, blocked_tier: StandingTier
 ) -> None:
     """Warning 2/Probation reduce ceiling; Dropping/Dismissal block submit."""
@@ -957,7 +959,7 @@ async def test_ac_acad_001_7_enrollment_reduction_and_standing_blocked(
     assert blocked.json()["code"] == "ENROLL_STANDING_BLOCKED"
 
 
-async def test_ac_acad_001_8_student_appeal_filing_and_listing(
+async def test_ac_acad_001_10_student_appeal_filing_and_listing(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     """Good Standing is refused 409; valid filing returns 201; duplicate open is 409."""
@@ -1027,7 +1029,7 @@ async def test_ac_acad_001_8_student_appeal_filing_and_listing(
     assert listed.json()[0]["appealId"] == filed_body["appealId"]
 
 
-async def test_ac_acad_001_9_dean_decides_appeal_and_queues_notification(
+async def test_dean_decides_appeal_and_queues_notification(
     client: AsyncClient, db: AsyncSession, drain_outbox
 ) -> None:
     """Dean decides with remarks (422 empty, 409 decided) and queues 1 notice."""
@@ -1118,7 +1120,7 @@ async def test_ac_acad_001_9_dean_decides_appeal_and_queues_notification(
     assert "granted" in notices[0].title.lower()
 
 
-async def test_ac_acad_001_10_admin_role_scopes_chair_dean_registrar(
+async def test_ac_acad_001_12_admin_role_scopes_chair_dean_registrar(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     """Chair, Dean, and Registrar see own scope; Chair/Registrar PATCH get 403."""
@@ -1261,7 +1263,7 @@ async def test_ac_acad_001_10_admin_role_scopes_chair_dean_registrar(
     assert reg_patch.status_code == 403
 
 
-async def test_ac_acad_001_11_student_scope_other_student_returns_404(
+async def test_student_scope_other_student_returns_404(
     client: AsyncClient, db: AsyncSession
 ) -> None:
     """Reading another student's standing or appeal answers 404 RESOURCE_NOT_FOUND."""
@@ -1336,7 +1338,7 @@ async def test_ac_acad_001_11_student_scope_other_student_returns_404(
     assert bob_list.json() == []
 
 
-async def test_ac_acad_001_12_iam_permissions_seeded_and_granted(
+async def test_standing_iam_permissions_seeded_and_granted(
     db: AsyncSession,
 ) -> None:
     """The four standing permissions are seeded and granted per the role table."""
@@ -1379,3 +1381,395 @@ async def test_ac_acad_001_12_iam_permissions_seeded_and_granted(
     assert "StandingAppealReader" in ADMIN_POSITION_POLICIES["chairperson"]
     assert "StandingAppealAdmin" in ADMIN_POSITION_POLICIES["dean"]
     assert "StandingAppealReader" in ADMIN_POSITION_POLICIES["registrar"]
+
+
+# --- Gap coverage: one test per remaining AC, plus the story's appeal rules ---
+
+
+async def _grade_term(
+    db: AsyncSession,
+    *,
+    student: User,
+    term: AcademicTerm,
+    grades: list[tuple[str, str]],
+    prefix: str,
+) -> None:
+    """Enroll ``student`` in one course per ``(units, final_grade)`` pair."""
+    for index, (units, final_grade) in enumerate(grades):
+        course = Course(
+            course_code=f"{prefix}{index}",
+            title=f"{prefix} course {index}",
+            department="Computer Science",
+            college="CCIS",
+            lecture_units=Decimal(units),
+            lab_units=Decimal("0.0"),
+        )
+        db.add(course)
+        await db.flush()
+        await _enroll_with_grade(
+            db,
+            student=student,
+            term=term,
+            course=course,
+            section_name=f"{prefix}-{index}",
+            final_grade=final_grade,
+        )
+
+
+async def _two_terms(db: AsyncSession) -> tuple[AcademicTerm, AcademicTerm]:
+    first = await _make_term(
+        db,
+        year="2025-2026",
+        semester="First Semester",
+        start=date(2025, 8, 1),
+        end=date(2025, 12, 15),
+    )
+    second = await _make_term(
+        db,
+        year="2025-2026",
+        semester="Second Semester",
+        start=date(2026, 1, 10),
+        end=date(2026, 5, 20),
+    )
+    return first, second
+
+
+async def _stored(
+    db: AsyncSession, student: User, term: AcademicTerm
+) -> AcademicStandingRecord:
+    row = await db.scalar(
+        select(AcademicStandingRecord)
+        .where(
+            AcademicStandingRecord.student_id == student.id,
+            AcademicStandingRecord.academic_term_id == term.id,
+        )
+        .execution_options(populate_existing=True)
+    )
+    assert row is not None
+    return row
+
+
+async def test_ac_acad_001_3_warning_level_2_counts_inc_and_reduces_3_units(
+    db: AsyncSession,
+) -> None:
+    """Failed or Inc units over 15.00 up to 30.00 percent give Warning Level 2."""
+    program, curriculum = await _make_program_and_curriculum(
+        db, code="BSCS", department="Computer Science", college="CCIS"
+    )
+    student = await _make_student(
+        db, number="2026-00031-MN-0", program=program, curriculum=curriculum
+    )
+    term, _ = await _two_terms(db)
+    # 3 INC units out of 12 = 25.00 percent.
+    await _grade_term(
+        db,
+        student=student,
+        term=term,
+        grades=[("9.0", "1.75"), ("3.0", "INC")],
+        prefix="W2A",
+    )
+    await db.commit()
+
+    await recompute_standing(db, term.id)
+
+    row = await _stored(db, student, term)
+    assert row.standing == StandingTier.WARNING_2.value
+    assert row.deficiency_percentage == Decimal("25.00")
+    assert row.unit_reduction == 3
+
+
+async def test_ac_acad_001_4_second_successive_warning_gives_probation(
+    db: AsyncSession,
+) -> None:
+    """A second successive warning is Probation, with the 6-unit reduction."""
+    program, curriculum = await _make_program_and_curriculum(
+        db, code="BSCS", department="Computer Science", college="CCIS"
+    )
+    student = await _make_student(
+        db, number="2026-00032-MN-0", program=program, curriculum=curriculum
+    )
+    first, second = await _two_terms(db)
+    # 10.00 percent each term: Warning Level 1 on its own.
+    await _grade_term(
+        db,
+        student=student,
+        term=first,
+        grades=[("9.0", "2.00"), ("1.0", "5.00")],
+        prefix="PRA",
+    )
+    await _grade_term(
+        db,
+        student=student,
+        term=second,
+        grades=[("9.0", "2.00"), ("1.0", "5.00")],
+        prefix="PRB",
+    )
+    await db.commit()
+
+    await recompute_standing(db, first.id)
+    assert (await _stored(db, student, first)).standing == StandingTier.WARNING_1.value
+
+    await recompute_standing(db, second.id)
+    row = await _stored(db, student, second)
+    assert row.deficiency_percentage == Decimal("10.00")
+    assert row.standing == StandingTier.PROBATION.value
+    assert row.unit_reduction == 6
+
+
+async def test_ac_acad_001_5_second_successive_probation_gives_college_dropping(
+    db: AsyncSession,
+) -> None:
+    """Probation-range deficiency while already on Probation is College Dropping."""
+    program, curriculum = await _make_program_and_curriculum(
+        db, code="BSCS", department="Computer Science", college="CCIS"
+    )
+    student = await _make_student(
+        db, number="2026-00033-MN-0", program=program, curriculum=curriculum
+    )
+    first, second = await _two_terms(db)
+    # 40.00 percent each term: Probation on its own.
+    await _grade_term(
+        db,
+        student=student,
+        term=first,
+        grades=[("6.0", "2.00"), ("4.0", "5.00")],
+        prefix="CDA",
+    )
+    await _grade_term(
+        db,
+        student=student,
+        term=second,
+        grades=[("6.0", "2.00"), ("4.0", "5.00")],
+        prefix="CDB",
+    )
+    await db.commit()
+
+    await recompute_standing(db, first.id)
+    assert (await _stored(db, student, first)).standing == StandingTier.PROBATION.value
+
+    await recompute_standing(db, second.id)
+    row = await _stored(db, student, second)
+    assert row.standing == StandingTier.COLLEGE_DROPPING.value
+    assert row.unit_reduction == 0
+    blocked = await get_student_scholastic_standing(db, student.id)
+    assert blocked.value == StandingTier.COLLEGE_DROPPING.value
+
+
+async def test_ac_acad_001_6_fifty_percent_on_probation_gives_dismissal(
+    db: AsyncSession,
+) -> None:
+    """50.00 percent (inclusive) while on Probation is University Dismissal."""
+    program, curriculum = await _make_program_and_curriculum(
+        db, code="BSCS", department="Computer Science", college="CCIS"
+    )
+    student = await _make_student(
+        db, number="2026-00034-MN-0", program=program, curriculum=curriculum
+    )
+    first, second = await _two_terms(db)
+    await _grade_term(
+        db,
+        student=student,
+        term=first,
+        grades=[("6.0", "2.00"), ("4.0", "5.00")],
+        prefix="UDA",
+    )
+    # 6 failed units out of 12 = 50.00 percent: Probation on its own.
+    await _grade_term(
+        db,
+        student=student,
+        term=second,
+        grades=[("6.0", "2.00"), ("6.0", "5.00")],
+        prefix="UDB",
+    )
+    await db.commit()
+
+    await recompute_standing(db, first.id)
+    await recompute_standing(db, second.id)
+
+    row = await _stored(db, student, second)
+    assert row.deficiency_percentage == Decimal("50.00")
+    assert row.standing == StandingTier.UNIVERSITY_DISMISSAL.value
+    assert row.unit_reduction == 0
+
+
+async def test_ac_acad_001_7_probation_student_passing_every_unit_recovers(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """A student on Probation who passes every unit next term is Good Standing."""
+    program, curriculum = await _make_program_and_curriculum(
+        db, code="BSCS", department="Computer Science", college="CCIS"
+    )
+    student = await _make_student(
+        db, number="2026-00035-MN-0", program=program, curriculum=curriculum
+    )
+    await _grant(db, student.id, READ_ACADEMIC_STANDING)
+    first, second = await _two_terms(db)
+    await _grade_term(
+        db,
+        student=student,
+        term=first,
+        grades=[("6.0", "2.00"), ("4.0", "5.00")],
+        prefix="RCA",
+    )
+    await _grade_term(
+        db,
+        student=student,
+        term=second,
+        grades=[("6.0", "1.50"), ("4.0", "2.25")],
+        prefix="RCB",
+    )
+    await db.commit()
+
+    await recompute_standing(db, first.id)
+    assert (await _stored(db, student, first)).standing == StandingTier.PROBATION.value
+
+    await recompute_standing(db, second.id)
+    row = await _stored(db, student, second)
+    assert row.standing == StandingTier.GOOD.value
+    assert row.unit_reduction == 0
+
+    resp = await client.get(
+        STUDENT_STANDING_URL, headers=await _student_headers(db, student)
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["standing"] == StandingTier.GOOD.value
+    assert resp.json()["unitReduction"] == 0
+
+
+async def test_ac_acad_001_10_warning_level_1_cannot_appeal(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """Warning Level 1 is not a restricting standing: 409 ACAD_APPEAL_NOT_ALLOWED."""
+    program, curriculum = await _make_program_and_curriculum(
+        db, code="BSCS", department="Computer Science", college="CCIS"
+    )
+    term, _ = await _two_terms(db)
+    student = await _make_student(
+        db, number="2026-00036-MN-0", program=program, curriculum=curriculum
+    )
+    await _grant(db, student.id, CREATE_STANDING_APPEAL, READ_STANDING_APPEAL)
+    standing = AcademicStandingRecord(
+        student_id=student.id,
+        academic_term_id=term.id,
+        standing=StandingTier.WARNING_1.value,
+        unit_reduction=0,
+        deficiency_percentage=Decimal("10.00"),
+        consequence="Warning Level 1",
+        computed_at=datetime.now(UTC),
+    )
+    db.add(standing)
+    await db.commit()
+    headers = await _student_headers(db, student)
+
+    refused = await client.post(
+        STUDENT_APPEALS_URL,
+        headers=headers,
+        json={"term": str(term.id), "reason": "Requesting review"},
+    )
+    assert refused.status_code == 409, refused.text
+    assert refused.json()["code"] == "ACAD_APPEAL_NOT_ALLOWED"
+
+    # Warning Level 2 is the lowest restricting tier, so it can be appealed.
+    standing.standing = StandingTier.WARNING_2.value
+    standing.unit_reduction = 3
+    standing.deficiency_percentage = Decimal("20.00")
+    await db.commit()
+    filed = await client.post(
+        STUDENT_APPEALS_URL,
+        headers=headers,
+        json={"term": str(term.id), "reason": "Requesting review"},
+    )
+    assert filed.status_code == 201, filed.text
+    assert filed.json()["state"] == "PENDING_REVIEW"
+
+
+async def test_ac_acad_001_11_zero_deficiency_is_good_standing_without_reduction(
+    db: AsyncSession,
+) -> None:
+    """A completed term with 0 percent deficiency is Good Standing, reduction 0."""
+    program, curriculum = await _make_program_and_curriculum(
+        db, code="BSCS", department="Computer Science", college="CCIS"
+    )
+    student = await _make_student(
+        db, number="2026-00037-MN-0", program=program, curriculum=curriculum
+    )
+    term, _ = await _two_terms(db)
+    await _grade_term(
+        db,
+        student=student,
+        term=term,
+        grades=[("3.0", "1.00"), ("3.0", "3.00")],
+        prefix="ZDA",
+    )
+    await db.commit()
+
+    computed = await compute_standing(db, student, term)
+    assert computed.deficiency_percentage == Decimal("0.00")
+    assert computed.standing == StandingTier.GOOD
+    assert computed.unit_reduction == 0
+
+    await recompute_standing(db, term.id)
+    row = await _stored(db, student, term)
+    assert row.standing == StandingTier.GOOD.value
+    assert row.unit_reduction == 0
+    assert row.deficiency_percentage == Decimal("0.00")
+
+
+@pytest.mark.parametrize(
+    ("tier", "reduction"),
+    [
+        (StandingTier.PROBATION, 6),
+        (StandingTier.COLLEGE_DROPPING, 0),
+        (StandingTier.UNIVERSITY_DISMISSAL, 0),
+    ],
+)
+async def test_granted_appeal_lifts_restriction_and_pending_lifts_nothing(
+    db: AsyncSession, tier: StandingTier, reduction: int
+) -> None:
+    """A pending appeal keeps the restriction; a granted appeal lifts it."""
+    program, curriculum = await _make_program_and_curriculum(
+        db, code="BSCS", department="Computer Science", college="CCIS"
+    )
+    term, _ = await _two_terms(db)
+    student = await _make_student(
+        db, number="2026-00038-MN-0", program=program, curriculum=curriculum
+    )
+    db.add(
+        AcademicStandingRecord(
+            student_id=student.id,
+            academic_term_id=term.id,
+            standing=tier.value,
+            unit_reduction=reduction,
+            deficiency_percentage=Decimal("60.00"),
+            consequence=tier.value,
+            computed_at=datetime.now(UTC),
+        )
+    )
+    appeal = AcademicStandingAppeal(
+        student_id=student.id,
+        academic_term_id=term.id,
+        current_standing=tier.value,
+        appeal_reason="Medical leave",
+        details="Medical leave",
+        status="PENDING_REVIEW",
+        created_at=datetime.now(UTC),
+    )
+    db.add(appeal)
+    await db.commit()
+
+    pending = await get_student_scholastic_standing(db, student.id)
+    assert pending.value == tier.value
+    assert pending.unit_reduction == reduction
+
+    appeal.status = "DENIED"
+    await db.commit()
+    denied = await get_student_scholastic_standing(db, student.id)
+    assert denied.value == tier.value
+    assert denied.unit_reduction == reduction
+
+    appeal.status = "GRANTED"
+    await db.commit()
+    granted = await get_student_scholastic_standing(db, student.id)
+    assert granted.value == StandingTier.GOOD.value
+    assert granted.unit_reduction == 0
+    assert granted.appeal_available is False
