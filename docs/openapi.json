@@ -17634,6 +17634,12 @@
             "type": "string",
             "title": "Consequence"
           },
+          "appealAvailable": {
+            "type": "boolean",
+            "title": "Appealavailable",
+            "description": "True when the standing is restricting (Warning Level 2 or worse), no appeal for its term is open, and none was granted.",
+            "default": false
+          },
           "academicTermId": {
             "anyOf": [
               {
