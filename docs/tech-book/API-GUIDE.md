@@ -857,10 +857,11 @@ catches a mark written as a number. Results on `dev`, 2026-12-05:
 |---|---|
 | Birthdate | None. |
 | Balance | None. `billing.account_overdue` (email and in-app) says only that the account "has an overdue balance" and sends the student to the portal for the amount. |
-| Grade | **Two email bodies contain one.** `grading.inc_completion_decided`, when endorsed, ends "was endorsed with final grade {proposed_mark}", and `grading.inc_expired` says the Incomplete "has been converted to 5.00" (its static fallback says "expired to 5.00"). Both are email plus in-app and not opt-outable (`notifications/constants.py`). `grading.grades_finalized` names the course and section only, not the grade. |
+| Grade | None. `grading.inc_completion_decided` and `grading.inc_expired` used to name the mark ("endorsed with final grade 1.25", "converted to 5.00"). Both now say only that the Incomplete was decided or expired and send the student to the portal for the grade. `grading.grades_finalized` names the course and section only. |
 
-The two grade-bearing bodies are reported, not changed here: removing the mark is
-a behavior change for the grading story that owns those notifications.
+A test in `tests/domains/notifications/test_no_sensitive_email_bodies.py` renders
+every notification type with grade, balance, and birthdate values in its payload
+and fails if any of them shows up in a body.
 
 ## Authorization
 
