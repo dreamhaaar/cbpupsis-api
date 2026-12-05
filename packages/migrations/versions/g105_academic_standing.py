@@ -1,4 +1,4 @@
-"""Add academic_standing table and open-appeal uniqueness index.
+"""Add academic_standing table, open-appeal uniqueness index, appeal default.
 
 Revision ID: g105_academic_standing
 Revises: m103_corrections_profile
@@ -70,6 +70,15 @@ def upgrade() -> None:
         "academic_standing",
         ["academic_term_id"],
     )
+    # The appeal model files new appeals as PENDING_REVIEW; align the column
+    # default left over from the initial schema ('SUBMITTED').
+    op.alter_column(
+        "academic_standing_appeals",
+        "status",
+        existing_type=sa.String(length=30),
+        server_default="PENDING_REVIEW",
+        existing_nullable=False,
+    )
     op.create_index(
         "uq_standing_appeals_open_student_term",
         "academic_standing_appeals",
@@ -103,6 +112,13 @@ def downgrade() -> None:
     op.drop_index(
         "uq_standing_appeals_open_student_term",
         table_name="academic_standing_appeals",
+    )
+    op.alter_column(
+        "academic_standing_appeals",
+        "status",
+        existing_type=sa.String(length=30),
+        server_default="SUBMITTED",
+        existing_nullable=False,
     )
     op.drop_index("idx_academic_standing_term", table_name="academic_standing")
     op.drop_index(
