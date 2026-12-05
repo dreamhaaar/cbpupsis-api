@@ -26,6 +26,13 @@ class StandingRead(BaseModel):
     deficiency_percentage: Decimal | None = None
     computed_at: datetime | None = None
     consequence: str
+    appeal_available: bool = Field(
+        default=False,
+        description=(
+            "True when the standing is restricting (Warning Level 2 or worse), "
+            "no appeal for its term is open, and none was granted."
+        ),
+    )
     academic_term_id: uuid.UUID | None = None
     term: str | None = None
 

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from decimal import ROUND_HALF_UP, Decimal
 
@@ -13,6 +14,7 @@ from cbpupsis_core.config import settings
 from cbpupsis_core.events import Event
 from cbpupsis_core.exceptions import ForbiddenError
 from cbpupsis_core.logging import logged
+from cbpupsis_database.models.academic_standing import AcademicStandingRecord
 from cbpupsis_shared.domains.academic_standing import repository
 from cbpupsis_shared.domains.academic_standing.constants import (
     APPEAL_STATE_DENIED,
@@ -420,6 +422,49 @@ async def _latest_stored_standing(db: AsyncSession, student_id: uuid.UUID):
     )
 
 
+@dataclass(frozen=True, slots=True)
+class _EffectiveStanding:
+    standing: str
+    unit_reduction: int
+    consequence: str
+    appeal_available: bool
+
+
+async def _effective_standing(
+    db: AsyncSession, row: AcademicStandingRecord
+) -> _EffectiveStanding:
+    """Apply appeal state to a stored standing row.
+
+    A pending or denied appeal lifts nothing. Once the Dean grants the appeal
+    for the row's term, its unit reduction and enrollment block stop applying,
+    so it reads as Good Standing. An appeal can be filed only for a restricting
+    tier that has no open appeal for that term.
+    """
+    if row.standing in APPEALABLE_STANDING_TIERS:
+        granted = await repository.get_granted_appeal(
+            db, row.student_id, row.academic_term_id
+        )
+        if granted is not None:
+            return _EffectiveStanding(
+                standing=StandingTier.GOOD.value,
+                unit_reduction=0,
+                consequence=STANDING_APPEAL_GRANTED_CONSEQUENCE,
+                appeal_available=False,
+            )
+        open_appeal = await repository.get_open_appeal(
+            db, row.student_id, row.academic_term_id
+        )
+        appeal_available = open_appeal is None
+    else:
+        appeal_available = False
+    return _EffectiveStanding(
+        standing=row.standing,
+        unit_reduction=row.unit_reduction,
+        consequence=row.consequence,
+        appeal_available=appeal_available,
+    )
+
+
 @logged("academic_standing.get_student_standing", fields=("student_id",))
 async def get_student_standing(
     db: AsyncSession,
@@ -438,17 +483,20 @@ async def get_student_standing(
             deficiency_percentage=None,
             computed_at=None,
             consequence=consequence_for(StandingTier.GOOD),
+            appeal_available=False,
             academic_term_id=None,
             term=None,
         )
+    effective = await _effective_standing(db, row)
     term = await academics.get_term_by_id(db, row.academic_term_id)
     term_label = f"{term.academic_year}-{term.semester}" if term is not None else None
     return StandingRead(
-        standing=row.standing,
-        unit_reduction=row.unit_reduction,
+        standing=effective.standing,
+        unit_reduction=effective.unit_reduction,
         deficiency_percentage=_quantize_pct(Decimal(str(row.deficiency_percentage))),
         computed_at=_utc(row.computed_at),
-        consequence=row.consequence,
+        consequence=effective.consequence,
+        appeal_available=effective.appeal_available,
         academic_term_id=row.academic_term_id,
         term=term_label,
     )
@@ -459,30 +507,19 @@ async def get_student_scholastic_standing(
 ) -> ScholasticStandingRead:
     """Return stored standing for enrollment checks, falling back to grading cache.
 
-    A pending appeal lifts nothing. Once the Dean grants the appeal for the
-    stored standing's term, its unit reduction and enrollment block stop
-    applying, so the check reads it as Good Standing.
+    The granted-appeal override and appeal availability come from
+    ``_effective_standing``, the same as ``GET /student/standing``.
     """
     row = await _latest_stored_standing(db, student_id)
-    if row is not None and row.standing != StandingTier.GOOD.value:
-        granted = await repository.get_granted_appeal(
-            db, student_id, row.academic_term_id
-        )
-        if granted is not None:
-            return ScholasticStandingRead(
-                value=StandingTier.GOOD.value,
-                unit_reduction=0,
-                explanation=STANDING_APPEAL_GRANTED_CONSEQUENCE,
-                appeal_available=False,
-            )
-    if row is not None:
-        return ScholasticStandingRead(
-            value=row.standing,
-            unit_reduction=row.unit_reduction,
-            explanation=row.consequence,
-            appeal_available=row.standing in APPEALABLE_STANDING_TIERS,
-        )
-    return await grading.get_student_scholastic_standing(db, student_id)
+    if row is None:
+        return await grading.get_student_scholastic_standing(db, student_id)
+    effective = await _effective_standing(db, row)
+    return ScholasticStandingRead(
+        value=effective.standing,
+        unit_reduction=effective.unit_reduction,
+        explanation=effective.consequence,
+        appeal_available=effective.appeal_available,
+    )
 
 
 async def _resolve_term_input(

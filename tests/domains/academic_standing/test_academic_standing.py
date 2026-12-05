@@ -52,6 +52,7 @@ from cbpupsis_shared.domains.academic_standing.constants import (
     READ_ACADEMIC_STANDING,
     READ_STANDING_APPEAL,
     STANDING_APPEAL_DECIDED_EVENT,
+    STANDING_APPEAL_GRANTED_CONSEQUENCE,
     STANDING_TIER_CHANGED_ACTION,
     StandingTier,
 )
@@ -1773,3 +1774,129 @@ async def test_granted_appeal_lifts_restriction_and_pending_lifts_nothing(
     assert granted.value == StandingTier.GOOD.value
     assert granted.unit_reduction == 0
     assert granted.appeal_available is False
+
+
+async def test_ac_acad_001_10_standing_reports_appeal_availability(
+    client: AsyncClient, db: AsyncSession
+) -> None:
+    """appealAvailable is true only for a restricting tier with no open appeal."""
+    program, curriculum = await _make_program_and_curriculum(
+        db, code="BSCS", department="Computer Science", college="CCIS"
+    )
+    term, _ = await _two_terms(db)
+    student = await _make_student(
+        db, number="2026-00039-MN-0", program=program, curriculum=curriculum
+    )
+    await _grant(
+        db,
+        student.id,
+        READ_ACADEMIC_STANDING,
+        CREATE_STANDING_APPEAL,
+        READ_STANDING_APPEAL,
+    )
+    await db.commit()
+    headers = await _student_headers(db, student)
+
+    # No completed term: Good Standing, nothing to appeal.
+    first = await client.get(STUDENT_STANDING_URL, headers=headers)
+    assert first.status_code == 200, first.text
+    assert first.json()["appealAvailable"] is False
+
+    standing = AcademicStandingRecord(
+        student_id=student.id,
+        academic_term_id=term.id,
+        standing=StandingTier.WARNING_1.value,
+        unit_reduction=0,
+        deficiency_percentage=Decimal("10.00"),
+        consequence="Warning Level 1",
+        computed_at=datetime.now(UTC),
+    )
+    db.add(standing)
+    await db.commit()
+    warning_1 = await client.get(STUDENT_STANDING_URL, headers=headers)
+    assert warning_1.json()["appealAvailable"] is False
+
+    standing.standing = StandingTier.WARNING_2.value
+    standing.unit_reduction = 3
+    standing.deficiency_percentage = Decimal("20.00")
+    await db.commit()
+    warning_2 = await client.get(STUDENT_STANDING_URL, headers=headers)
+    assert warning_2.json()["appealAvailable"] is True
+    assert (await get_student_scholastic_standing(db, student.id)).appeal_available
+
+    filed = await client.post(
+        STUDENT_APPEALS_URL,
+        headers=headers,
+        json={"term": str(term.id), "reason": "Requesting review"},
+    )
+    assert filed.status_code == 201, filed.text
+    open_appeal = await client.get(STUDENT_STANDING_URL, headers=headers)
+    assert open_appeal.json()["appealAvailable"] is False
+    scholastic = await get_student_scholastic_standing(db, student.id)
+    assert scholastic.appeal_available is False
+
+
+@pytest.mark.parametrize(
+    ("tier", "reduction"),
+    [
+        (StandingTier.PROBATION, 6),
+        (StandingTier.COLLEGE_DROPPING, 0),
+    ],
+)
+async def test_ac_acad_001_8_get_standing_applies_appeal_state(
+    client: AsyncClient, db: AsyncSession, tier: StandingTier, reduction: int
+) -> None:
+    """GET /student/standing keeps the stored tier until the Dean grants."""
+    program, curriculum = await _make_program_and_curriculum(
+        db, code="BSCS", department="Computer Science", college="CCIS"
+    )
+    term, _ = await _two_terms(db)
+    student = await _make_student(
+        db, number="2026-00040-MN-0", program=program, curriculum=curriculum
+    )
+    await _grant(db, student.id, READ_ACADEMIC_STANDING)
+    db.add(
+        AcademicStandingRecord(
+            student_id=student.id,
+            academic_term_id=term.id,
+            standing=tier.value,
+            unit_reduction=reduction,
+            deficiency_percentage=Decimal("60.00"),
+            consequence=tier.value,
+            computed_at=datetime.now(UTC),
+        )
+    )
+    appeal = AcademicStandingAppeal(
+        student_id=student.id,
+        academic_term_id=term.id,
+        current_standing=tier.value,
+        appeal_reason="Medical leave",
+        details="Medical leave",
+        status="PENDING_REVIEW",
+        created_at=datetime.now(UTC),
+    )
+    db.add(appeal)
+    await db.commit()
+    headers = await _student_headers(db, student)
+
+    pending = (await client.get(STUDENT_STANDING_URL, headers=headers)).json()
+    assert pending["standing"] == tier.value
+    assert pending["unitReduction"] == reduction
+    assert pending["appealAvailable"] is False
+
+    appeal.status = "DENIED"
+    await db.commit()
+    denied = (await client.get(STUDENT_STANDING_URL, headers=headers)).json()
+    assert denied["standing"] == tier.value
+    assert denied["unitReduction"] == reduction
+    assert denied["appealAvailable"] is True
+
+    appeal.status = "GRANTED"
+    await db.commit()
+    granted = (await client.get(STUDENT_STANDING_URL, headers=headers)).json()
+    assert granted["standing"] == StandingTier.GOOD.value
+    assert granted["unitReduction"] == 0
+    assert granted["appealAvailable"] is False
+    assert granted["consequence"] == STANDING_APPEAL_GRANTED_CONSEQUENCE
+    # The stored computation itself is not rewritten.
+    assert granted["deficiencyPercentage"] == "60.00"
