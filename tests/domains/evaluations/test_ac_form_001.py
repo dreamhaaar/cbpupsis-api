@@ -88,11 +88,21 @@ async def _group(db, name: str) -> int:
 
 
 async def _enroll(db, *, student_id, term_id, section_id) -> None:
-    term_enrollment = TermEnrollment(
-        student_id=student_id, academic_term_id=term_id, enrollment_status="enrolled"
+    # One term enrollment per student and term; a second section reuses it.
+    term_enrollment = await db.scalar(
+        select(TermEnrollment).where(
+            TermEnrollment.student_id == student_id,
+            TermEnrollment.academic_term_id == term_id,
+        )
     )
-    db.add(term_enrollment)
-    await db.flush()
+    if term_enrollment is None:
+        term_enrollment = TermEnrollment(
+            student_id=student_id,
+            academic_term_id=term_id,
+            enrollment_status="enrolled",
+        )
+        db.add(term_enrollment)
+        await db.flush()
     db.add(
         StudentCourseEnrollment(
             term_enrollment_id=term_enrollment.id,
