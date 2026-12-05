@@ -115,6 +115,14 @@ PERMISSIONS: list[tuple[str, str]] = [
         "ManageFeeStructure",
         "Create and update term fee structures and payment plans",
     ),
+    (
+        "CreateFacultyEvaluation",
+        "Submit one anonymous evaluation for each of your enrolled sections",
+    ),
+    (
+        "ReadAllFacultyEvaluation",
+        "Read anonymous faculty evaluation results for sections in your scope",
+    ),
     ("ReadProfile", "Read your own profile"),
     ("UpdateProfile", "Update editable fields on your own profile"),
 ]
@@ -163,6 +171,8 @@ POLICIES: dict[str, list[str]] = {
     "IncompleteCompletionAdmin": ["ApproveIncompleteCompletion"],
     "FeeStructureAdmin": ["ManageFeeStructure"],
     "ProfileAuthor": ["ReadProfile", "UpdateProfile"],
+    "FacultyEvaluationAuthor": ["CreateFacultyEvaluation"],
+    "FacultyEvaluationReader": ["ReadAllFacultyEvaluation"],
 }
 
 #: Policies reserved for the separate Superadmin role. They are seeded now
@@ -219,6 +229,7 @@ GROUPS: dict[str, list[str]] = {
         "EnrollmentAuthor",
         "OverloadRequestAuthor",
         "AddDropRequestAuthor",
+        "FacultyEvaluationAuthor",
     ],
     SUPERADMIN_GROUP: list(POLICIES),
 }
